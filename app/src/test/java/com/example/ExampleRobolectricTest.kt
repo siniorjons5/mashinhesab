@@ -53,6 +53,15 @@ class ExampleRobolectricTest {
             repo.deleteRule(addedRule.id)
             assertEquals(1, repo.rulesFlow.first().size)
             assertTrue(repo.rulesFlow.first().all { it.startWord == "جمع" })
+
+            val multiRes = repo.saveRule(null, "تفریق ،کم،منها", RuleOperation.SUBTRACT, "مساوی, تمام")
+            assertEquals(SaveRuleResult.Success, multiRes)
+            val savedMulti = repo.rulesFlow.first().first { it.operation == RuleOperation.SUBTRACT }
+            assertEquals(listOf("تفریق", "کم", "منها"), savedMulti.startVariants())
+            assertEquals(listOf("مساوی", "تمام"), savedMulti.endVariants())
+
+            val overlapConflict = repo.saveRule(null, "کم", RuleOperation.DIVIDE, "تمام")
+            assertEquals(SaveRuleResult.DuplicateStartWord, overlapConflict)
         } finally {
             db.close()
         }

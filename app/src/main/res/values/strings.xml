@@ -35,11 +35,12 @@
     <string name="add_rule">افزودن قانون جدید</string>
     <string name="edit_rule">ویرایش قانون</string>
     <string name="delete_rule">حذف قانون</string>
-    <string name="rule_start_word">کلمه اول (شروع‌کننده)</string>
-    <string name="rule_start_word_hint">مثلاً: جمع</string>
+    <string name="rule_start_word">کلمات شروع‌کننده</string>
+    <string name="rule_start_word_hint">مثلاً: جمع، حاصل، جمعو</string>
     <string name="rule_operation">نوع عملیات</string>
-    <string name="rule_end_word">کلمه آخر (پایان‌دهنده)</string>
-    <string name="rule_end_word_hint">مثلاً: جمع یا مساوی</string>
+    <string name="rule_end_word">کلمات پایان‌دهنده</string>
+    <string name="rule_end_word_hint">مثلاً: جمع، مساوی، تمام</string>
+    <string name="rule_multi_word_helper">برای چند کلمه، آن‌ها را با ویرگول (،) جدا کنید</string>
     <string name="save_rule">ذخیره قانون</string>
     <string name="cancel">انصراف</string>
     <string name="confirm_delete_title">حذف قانون</string>

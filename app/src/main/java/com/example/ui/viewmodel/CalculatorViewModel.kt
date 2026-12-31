@@ -263,7 +263,7 @@ class CalculatorViewModel(
                     shouldResetTimeout = true
                     shouldStopTimeout = false
                     statusBannerMessageFlow.value =
-                        "قانون «${event.rule.startWord}» فعال شد. اعداد را بگویید..."
+                        "قانون «${event.rule.primaryStartWord()}» (${event.rule.operation.persianName}) فعال شد. اعداد را بگویید..."
                 }
 
                 is EngineEvent.NumbersAdded -> {

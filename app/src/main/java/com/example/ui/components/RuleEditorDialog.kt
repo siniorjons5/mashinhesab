@@ -77,7 +77,8 @@ fun RuleEditorDialog(
                     },
                     label = { Text(stringResource(R.string.rule_start_word)) },
                     placeholder = { Text(stringResource(R.string.rule_start_word_hint)) },
-                    singleLine = true,
+                    supportingText = { Text(stringResource(R.string.rule_multi_word_helper)) },
+                    maxLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("rule_start_word_input")
@@ -120,7 +121,8 @@ fun RuleEditorDialog(
                     },
                     label = { Text(stringResource(R.string.rule_end_word)) },
                     placeholder = { Text(stringResource(R.string.rule_end_word_hint)) },
-                    singleLine = true,
+                    supportingText = { Text(stringResource(R.string.rule_multi_word_helper)) },
+                    maxLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("rule_end_word_input")

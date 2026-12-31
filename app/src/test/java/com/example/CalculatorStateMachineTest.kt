@@ -97,4 +97,36 @@ class CalculatorStateMachineTest {
         assertNull(timeoutRes.newState.activeRule)
         assertTrue(timeoutRes.events.contains(EngineEvent.TimedOut))
     }
+
+    @Test
+    fun `supports multiple comma-separated start and end words`() {
+        val multiRule = VoiceRule(
+            id = 10L,
+            startWord = "جمع ،حاصل،جمعو",
+            operation = RuleOperation.ADD,
+            endWord = "جمع، مساوی، جمعو"
+        )
+        val multiRules = listOf(multiRule)
+
+        // Trigger start with "جمعو" and end with "مساوی"
+        var state = CalculatorEngineState()
+        state = stateMachine.processUtterance(state, "جمعو", multiRules).newState
+        assertEquals(EnginePhase.COLLECTING, state.phase)
+
+        state = stateMachine.processUtterance(state, "۵۲۰ هزار", multiRules).newState
+        state = stateMachine.processUtterance(state, "۹۲۴", multiRules).newState
+
+        val done1 = stateMachine.processUtterance(state, "مساوی", multiRules)
+        assertEquals(EnginePhase.EXECUTED, done1.newState.phase)
+        assertEquals(520_924.0, done1.newState.lastCalculation!!.result!!, 0.001)
+
+        // Trigger start with "حاصل" and end with "جمعو"
+        state = stateMachine.processUtterance(done1.newState, "حاصل", multiRules).newState
+        assertEquals(EnginePhase.COLLECTING, state.phase)
+        state = stateMachine.processUtterance(state, "صد و پنجاه", multiRules).newState
+        state = stateMachine.processUtterance(state, "۵۰", multiRules).newState
+        val done2 = stateMachine.processUtterance(state, "جمعو", multiRules)
+        assertEquals(EnginePhase.EXECUTED, done2.newState.phase)
+        assertEquals(200.0, done2.newState.lastCalculation!!.result!!, 0.001)
+    }
 }

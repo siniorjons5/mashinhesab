@@ -57,17 +57,24 @@ class VoiceRuleRepository(
         rawEndWord: String,
         isDefault: Boolean = false
     ): SaveRuleResult {
-        val cleanStart = PersianTextNormalizer.normalize(rawStartWord)
-        val cleanEnd = PersianTextNormalizer.normalize(rawEndWord)
-        if (cleanStart.isBlank() || cleanEnd.isBlank()) {
+        val startVariants = VoiceRule.parseVariants(rawStartWord)
+        val endVariants = VoiceRule.parseVariants(rawEndWord)
+        if (startVariants.isEmpty() || endVariants.isEmpty()) {
             return SaveRuleResult.EmptyWords
         }
 
-        val normalizedStartKey = PersianTextNormalizer.normalizeKeyword(cleanStart)
+        val cleanStart = startVariants.joinToString("، ")
+        val cleanEnd = endVariants.joinToString("، ")
+
+        val normalizedStartKeys = startVariants
+            .map { PersianTextNormalizer.normalizeKeyword(it) }
+            .toSet()
         val existingRules = dao.getAllRulesOnce()
         val conflict = existingRules.any { other ->
-            other.id != (existingId ?: 0L) &&
-                PersianTextNormalizer.normalizeKeyword(other.startWord) == normalizedStartKey
+            if (other.id == (existingId ?: 0L)) return@any false
+            VoiceRule.parseVariants(other.startWord).any { existingVariant ->
+                PersianTextNormalizer.normalizeKeyword(existingVariant) in normalizedStartKeys
+            }
         }
         if (conflict) {
             return SaveRuleResult.DuplicateStartWord

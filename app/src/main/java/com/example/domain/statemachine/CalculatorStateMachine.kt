@@ -67,13 +67,15 @@ class CalculatorStateMachine {
         var workingState = currentState
         val events = mutableListOf<EngineEvent>()
         val normalizedRules = rules.map { rule ->
-            Triple(
-                rule,
-                splitWords(PersianTextNormalizer.normalizeKeyword(rule.startWord)).map { it.clean },
-                splitWords(PersianTextNormalizer.normalizeKeyword(rule.endWord)).map { it.clean }
-            )
-        }.filter { (_, startTokens, endTokens) ->
-            startTokens.isNotEmpty() && endTokens.isNotEmpty()
+            val startPatterns = rule.startVariants()
+                .map { variant -> splitWords(PersianTextNormalizer.normalizeKeyword(variant)).map { it.clean } }
+                .filter { it.isNotEmpty() }
+            val endPatterns = rule.endVariants()
+                .map { variant -> splitWords(PersianTextNormalizer.normalizeKeyword(variant)).map { it.clean } }
+                .filter { it.isNotEmpty() }
+            Triple(rule, startPatterns, endPatterns)
+        }.filter { (_, startPatterns, endPatterns) ->
+            startPatterns.isNotEmpty() && endPatterns.isNotEmpty()
         }
 
         var idx = 0
@@ -94,33 +96,43 @@ class CalculatorStateMachine {
 
         while (idx < words.size) {
             if (workingState.phase != EnginePhase.COLLECTING) {
-                // IDLE / EXECUTED / ERROR -> listen for startWord of any defined rule (longest match first)
+                // IDLE / EXECUTED / ERROR -> listen for any startWord variant of any rule (longest match first)
                 val matchedStart = normalizedRules
-                    .filter { (_, startTokens, _) -> matchesAt(words, idx, startTokens) }
-                    .maxByOrNull { (_, startTokens, _) -> startTokens.size }
+                    .flatMap { (rule, startPatterns, _) ->
+                        startPatterns.map { pattern -> rule to pattern }
+                    }
+                    .filter { (_, pattern) -> matchesAt(words, idx, pattern) }
+                    .maxByOrNull { (_, pattern) -> pattern.size }
 
                 if (matchedStart != null) {
-                    val (rule, startTokens, _) = matchedStart
+                    val (rule, matchedPattern) = matchedStart
                     workingState = workingState.copy(
                         phase = EnginePhase.COLLECTING,
                         activeRule = rule,
                         collectedNumbers = emptyList()
                     )
                     events.add(EngineEvent.RuleStarted(rule))
-                    idx += startTokens.size
+                    idx += matchedPattern.size
                 } else {
                     idx++
                 }
             } else {
                 val activeRule = workingState.activeRule
-                val activeEndTokens = activeRule?.let {
-                    splitWords(PersianTextNormalizer.normalizeKeyword(it.endWord)).map { tok -> tok.clean }
-                }.orEmpty()
+                val activeEndPatterns = activeRule?.endVariants()
+                    ?.map { variant -> splitWords(PersianTextNormalizer.normalizeKeyword(variant)).map { tok -> tok.clean } }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
 
-                if (activeRule != null && activeEndTokens.isNotEmpty() && matchesAt(words, idx, activeEndTokens)) {
+                val matchedEnd = if (activeRule != null) {
+                    activeEndPatterns
+                        .filter { pattern -> matchesAt(words, idx, pattern) }
+                        .maxByOrNull { pattern -> pattern.size }
+                } else null
+
+                if (matchedEnd != null) {
                     // Flush any numbers spoken before the endWord in the same utterance
                     flushCollectingBuffer()
-                    val summary = executeRule(activeRule, workingState.collectedNumbers)
+                    val summary = executeRule(activeRule!!, workingState.collectedNumbers)
                     workingState = CalculatorEngineState(
                         phase = if (summary.errorMessage != null) EnginePhase.ERROR else EnginePhase.EXECUTED,
                         activeRule = null,
@@ -128,7 +140,7 @@ class CalculatorStateMachine {
                         lastCalculation = summary
                     )
                     events.add(EngineEvent.CalculationExecuted(summary))
-                    idx += activeEndTokens.size
+                    idx += matchedEnd.size
                 } else {
                     collectingBuffer.add(words[idx].raw)
                     idx++
