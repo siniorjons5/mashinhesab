@@ -71,17 +71,21 @@ class PersianTtsManager(
     }
 
     fun speak(text: String) {
-        if (!isEnabled || !isReady || text.isBlank()) return
+        if (!isEnabled || !isReady || !isPersianSupported || text.isBlank()) return
         val engine = tts ?: return
         val utteranceId = UUID.randomUUID().toString()
         cancelFallback()
-        onSpeakingChanged(true)
-        val fallback = Runnable { onSpeakingChanged(false) }
-        releaseFallbackRunnable = fallback
-        mainHandler.postDelayed(fallback, 4500L)
 
         try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (result == TextToSpeech.SUCCESS) {
+                onSpeakingChanged(true)
+                val fallback = Runnable { onSpeakingChanged(false) }
+                releaseFallbackRunnable = fallback
+                mainHandler.postDelayed(fallback, 2800L)
+            } else {
+                onSpeakingChanged(false)
+            }
         } catch (t: Throwable) {
             Log.w("PersianTtsManager", "speak error: ${t.message}")
             cancelFallback()

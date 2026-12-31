@@ -2,6 +2,7 @@ package com.example.audio
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -22,8 +23,13 @@ data class SpeechSessionStatus(
 )
 
 /**
- * Continuous foreground SpeechRecognizer controller configured for Persian (fa-IR)
- * with ~1 second silence segmentation between spoken numbers.
+ * Resilient continuous foreground SpeechRecognizer controller for Persian (fa-IR):
+ * - Uses EXTRA_SEGMENTED_SESSION on Android 13+ (API 33+) when supported so the microphone stays
+ *   open continuously across ~1.2s pauses without reconnecting gaps.
+ * - Falls back automatically to warm zero-delay restarts on older devices or services that don't
+ *   support segmented sessions.
+ * - Rescues in-flight partial transcripts if a recognition session drops mid-utterance.
+ * - Includes an end-of-speech watchdog so a hung recognition service never leaves the mic stuck.
  */
 class ContinuousSpeechManager(
     context: Context,
@@ -38,7 +44,18 @@ class ContinuousSpeechManager(
     private var hasPermission: Boolean = false
     private var isPausedForTts: Boolean = false
     private var isListeningSessionActive: Boolean = false
+
     private var pendingRestartRunnable: Runnable? = null
+    private var endOfSpeechWatchdogRunnable: Runnable? = null
+
+    private var useSegmentedSession: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    private var segmentedSessionSucceededOnce: Boolean = false
+    private var consecutiveErrors: Int = 0
+
+    // Tracks in-flight partial text for the current utterance so mid-speech drops don't lose numbers
+    private var currentSessionPartial: String = ""
+    private var deliveredFinalInCurrentSegment: Boolean = false
+    private var speechStartedInSession: Boolean = false
 
     private val _status = MutableStateFlow(
         SpeechSessionStatus(
@@ -102,6 +119,7 @@ class ContinuousSpeechManager(
 
     private fun startListeningInternal() {
         cancelPendingRestart()
+        cancelEndOfSpeechWatchdog()
         if (!hasPermission || !isForeground || !shouldListen || isPausedForTts) return
 
         try {
@@ -111,16 +129,27 @@ class ContinuousSpeechManager(
                 }
             }
 
+            currentSessionPartial = ""
+            deliveredFinalInCurrentSegment = false
+            speechStartedInSession = false
+
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                // ~1 second silence acts as separator between numbers
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 200L)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                // Keep session alive through pre-speech silence (8s) and short pauses (~1.2s)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (useSegmentedSession && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    putExtra(
+                        RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS
+                    )
+                }
             }
 
             isListeningSessionActive = true
@@ -130,20 +159,20 @@ class ContinuousSpeechManager(
                 statusNote = null
             )
             speechRecognizer?.startListening(intent)
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             isListeningSessionActive = false
             recreateRecognizer()
-            scheduleRestart(800L)
-            _status.value = _status.value.copy(
-                isListening = false,
-                statusNote = "در حال راه‌اندازی مجدد میکروفون..."
-            )
+            scheduleRestart(250L)
         }
     }
 
     private fun stopSessionInternal(clearPartial: Boolean) {
         cancelPendingRestart()
+        cancelEndOfSpeechWatchdog()
         isListeningSessionActive = false
+        currentSessionPartial = ""
+        deliveredFinalInCurrentSegment = false
+        speechStartedInSession = false
         try {
             speechRecognizer?.cancel()
         } catch (_: Throwable) {
@@ -163,12 +192,49 @@ class ContinuousSpeechManager(
             startListeningInternal()
         }
         pendingRestartRunnable = runnable
-        mainHandler.postDelayed(runnable, delayMs)
+        if (delayMs <= 0L) {
+            mainHandler.post(runnable)
+        } else {
+            mainHandler.postDelayed(runnable, delayMs)
+        }
     }
 
     private fun cancelPendingRestart() {
         pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRestartRunnable = null
+    }
+
+    private fun scheduleEndOfSpeechWatchdog() {
+        cancelEndOfSpeechWatchdog()
+        val runnable = Runnable {
+            endOfSpeechWatchdogRunnable = null
+            if (isListeningSessionActive && hasPermission && isForeground && shouldListen && !isPausedForTts) {
+                rescuePartialIfPending()
+                isListeningSessionActive = false
+                try {
+                    speechRecognizer?.cancel()
+                } catch (_: Throwable) {
+                }
+                scheduleRestart(30L)
+            }
+        }
+        endOfSpeechWatchdogRunnable = runnable
+        mainHandler.postDelayed(runnable, 2800L)
+    }
+
+    private fun cancelEndOfSpeechWatchdog() {
+        endOfSpeechWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        endOfSpeechWatchdogRunnable = null
+    }
+
+    private fun rescuePartialIfPending() {
+        val rescued = currentSessionPartial.trim()
+        if (!deliveredFinalInCurrentSegment && speechStartedInSession && rescued.isNotEmpty()) {
+            deliveredFinalInCurrentSegment = true
+            currentSessionPartial = ""
+            _status.value = _status.value.copy(partialTranscript = "")
+            onFinalTranscript(rescued)
+        }
     }
 
     private fun recreateRecognizer() {
@@ -182,16 +248,20 @@ class ContinuousSpeechManager(
 
     private fun createListener(): RecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            consecutiveErrors = 0
             _status.value = _status.value.copy(
                 isListening = true,
                 statusNote = null
             )
         }
 
-        override fun onBeginningOfSpeech() = Unit
+        override fun onBeginningOfSpeech() {
+            speechStartedInSession = true
+            deliveredFinalInCurrentSegment = false
+            cancelEndOfSpeechWatchdog()
+        }
 
         override fun onRmsChanged(rmsdB: Float) {
-            // Typical SpeechRecognizer RMS range is ~ -2 to +10 dB
             val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             _status.value = _status.value.copy(rmsLevel = normalized)
         }
@@ -200,23 +270,83 @@ class ContinuousSpeechManager(
 
         override fun onEndOfSpeech() {
             _status.value = _status.value.copy(rmsLevel = 0f)
+            scheduleEndOfSpeechWatchdog()
+        }
+
+        override fun onSegmentResults(segmentResults: Bundle) {
+            cancelEndOfSpeechWatchdog()
+            segmentedSessionSucceededOnce = true
+            consecutiveErrors = 0
+
+            val text = segmentResults
+                .getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+
+            currentSessionPartial = ""
+            deliveredFinalInCurrentSegment = false
+            speechStartedInSession = false
+            _status.value = _status.value.copy(
+                partialTranscript = "",
+                isListening = true
+            )
+
+            if (text.isNotEmpty()) {
+                onFinalTranscript(text)
+            }
+        }
+
+        override fun onEndOfSegmentedSession() {
+            cancelEndOfSpeechWatchdog()
+            rescuePartialIfPending()
+            isListeningSessionActive = false
+            _status.value = _status.value.copy(
+                partialTranscript = "",
+                rmsLevel = 0f
+            )
+            scheduleRestart(30L)
         }
 
         override fun onError(error: Int) {
+            cancelEndOfSpeechWatchdog()
             isListeningSessionActive = false
             _status.value = _status.value.copy(rmsLevel = 0f)
+
+            // Rescue partial text if the recognizer dropped while the user was speaking
+            if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                rescuePartialIfPending()
+            }
+            currentSessionPartial = ""
+            speechStartedInSession = false
 
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    consecutiveErrors = 0
                     _status.value = _status.value.copy(partialTranscript = "")
-                    scheduleRestart(180L)
+                    scheduleRestart(20L)
                 }
 
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                    consecutiveErrors++
+                    try {
+                        speechRecognizer?.cancel()
+                    } catch (_: Throwable) {
+                    }
+                    if (consecutiveErrors >= 2) {
+                        recreateRecognizer()
+                    }
+                    scheduleRestart(150L)
+                }
+
                 SpeechRecognizer.ERROR_CLIENT -> {
+                    consecutiveErrors++
+                    if (useSegmentedSession && !segmentedSessionSucceededOnce) {
+                        useSegmentedSession = false
+                    }
                     recreateRecognizer()
-                    scheduleRestart(450L)
+                    scheduleRestart(120L)
                 }
 
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
@@ -231,37 +361,58 @@ class ContinuousSpeechManager(
                 SpeechRecognizer.ERROR_NETWORK,
                 SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
                 SpeechRecognizer.ERROR_SERVER -> {
+                    consecutiveErrors++
+                    if (useSegmentedSession && !segmentedSessionSucceededOnce && consecutiveErrors >= 2) {
+                        useSegmentedSession = false
+                    }
                     _status.value = _status.value.copy(
-                        statusNote = "اختلال موقت در سرویس تشخیص گفتار؛ تلاش مجدد..."
+                        statusNote = "در حال اتصال مجدد میکروفون..."
                     )
-                    recreateRecognizer()
-                    scheduleRestart(900L)
+                    if (consecutiveErrors >= 2) {
+                        recreateRecognizer()
+                    }
+                    scheduleRestart(300L)
                 }
 
                 else -> {
+                    consecutiveErrors++
                     recreateRecognizer()
-                    scheduleRestart(600L)
+                    scheduleRestart(200L)
                 }
             }
         }
 
         override fun onResults(results: Bundle?) {
+            cancelEndOfSpeechWatchdog()
+            consecutiveErrors = 0
             isListeningSessionActive = false
+
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 ?.trim()
                 .orEmpty()
 
+            val fallback = if (text.isEmpty() && !deliveredFinalInCurrentSegment && speechStartedInSession) {
+                currentSessionPartial.trim()
+            } else {
+                text
+            }
+
+            currentSessionPartial = ""
+            deliveredFinalInCurrentSegment = true
+            speechStartedInSession = false
+
             _status.value = _status.value.copy(
                 partialTranscript = "",
                 rmsLevel = 0f
             )
 
-            if (text.isNotEmpty()) {
-                onFinalTranscript(text)
+            if (fallback.isNotEmpty()) {
+                onFinalTranscript(fallback)
             }
-            scheduleRestart(140L)
+            // Restart immediately on the same warm recognizer instance to eliminate dead gaps
+            scheduleRestart(30L)
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -271,6 +422,8 @@ class ContinuousSpeechManager(
                 ?.trim()
                 .orEmpty()
             if (partial.isNotEmpty()) {
+                speechStartedInSession = true
+                currentSessionPartial = partial
                 _status.value = _status.value.copy(partialTranscript = partial)
             }
         }
@@ -281,6 +434,7 @@ class ContinuousSpeechManager(
     fun release() {
         mainHandler.post {
             cancelPendingRestart()
+            cancelEndOfSpeechWatchdog()
             isListeningSessionActive = false
             recreateRecognizer()
         }
