@@ -402,6 +402,10 @@ object PersianNumberParser {
                         // Two separate numeric literals without scale -> separate numbers
                         break
                     }
+                    if (lastScale < Double.MAX_VALUE && tokens.getOrNull(idx - 1) !is NumberToken.Connector) {
+                        // e.g. "520 هزار 924" without "و" -> two separate spoken numbers
+                        break
+                    }
                     currentGroup = tok.amount
                     hasValueInGroup = true
                     hasNumericLiteralInGroup = true

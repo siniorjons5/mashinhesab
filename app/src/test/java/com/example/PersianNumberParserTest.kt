@@ -52,6 +52,12 @@ class PersianNumberParserTest {
     }
 
     @Test
+    fun `separates scale number followed by unconnected digit literal`() {
+        val extracted = PersianNumberParser.extractNumbers("۵۲۰ هزار ۹۲۴")
+        assertEquals(listOf(520_000.0, 924.0), extracted)
+    }
+
+    @Test
     fun `returns null when sentence contains no numbers`() {
         assertNull(PersianNumberParser.parseSingle("سلام حالت چطوره"))
     }
