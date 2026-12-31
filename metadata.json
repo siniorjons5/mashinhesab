@@ -1,0 +1,6 @@
+{
+  "name": "حساب صوتی",
+  "description": "ماشین‌حساب صوتی قانون‌محور و داینامیک با تبدیل مستقیم گفتار فارسی به عدد ریاضی و اجرای دستورات صوتی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
