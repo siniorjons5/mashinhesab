@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,9 +42,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
@@ -50,25 +52,19 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -84,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -125,7 +122,7 @@ fun CalculatorScreen(
     val scrollState = rememberScrollState()
     val phase = uiState.engineState.phase
 
-    val heroContainerColor by animateColorAsState(
+    val bezelColor by animateColorAsState(
         targetValue = when (phase) {
             EnginePhase.IDLE -> StatusIdleContainerLight
             EnginePhase.COLLECTING -> StatusCollectingContainerLight
@@ -133,9 +130,9 @@ fun CalculatorScreen(
             EnginePhase.ERROR -> StatusErrorContainerLight
         },
         animationSpec = tween(durationMillis = 320),
-        label = "heroContainerColor"
+        label = "bezelColor"
     )
-    val heroContentColor by animateColorAsState(
+    val contentColor by animateColorAsState(
         targetValue = when (phase) {
             EnginePhase.IDLE -> StatusIdleContentLight
             EnginePhase.COLLECTING -> StatusCollectingContentLight
@@ -143,9 +140,9 @@ fun CalculatorScreen(
             EnginePhase.ERROR -> StatusErrorContentLight
         },
         animationSpec = tween(durationMillis = 320),
-        label = "heroContentColor"
+        label = "contentColor"
     )
-    val heroAccentColor by animateColorAsState(
+    val accentColor by animateColorAsState(
         targetValue = when (phase) {
             EnginePhase.IDLE -> StatusIdleAccent
             EnginePhase.COLLECTING -> StatusCollectingAccent
@@ -153,7 +150,7 @@ fun CalculatorScreen(
             EnginePhase.ERROR -> StatusErrorAccent
         },
         animationSpec = tween(durationMillis = 320),
-        label = "heroAccentColor"
+        label = "accentColor"
     )
 
     Box(
@@ -163,22 +160,27 @@ fun CalculatorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
+                .widthIn(max = 560.dp)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Status & Result Hero Card (with unmistakable color shift per state)
-            StatusHeroCard(
+            // Real-Calculator Body: Display Screen + Vertical Arithmetic Tape + Microphone Deck
+            RealCalculatorChassis(
                 uiState = uiState,
-                containerColor = heroContainerColor,
-                contentColor = heroContentColor,
-                accentColor = heroAccentColor,
+                bezelColor = bezelColor,
+                contentColor = contentColor,
+                accentColor = accentColor,
+                onRequestMicPermission = onRequestMicPermission,
+                onOpenAppSettings = onOpenAppSettings,
+                onToggleMic = onToggleMic,
+                onToggleTts = onToggleTts,
+                onToggleSoundFeedback = onToggleSoundFeedback,
                 onCancelCollecting = onCancelCollecting,
                 onClearResult = onClearResult
             )
 
-            // Optional status banner (e.g. timeout or rule activated)
+            // Status banner for timeouts or quick feedback
             AnimatedVisibility(
                 visible = uiState.statusBannerMessage != null,
                 enter = fadeIn(),
@@ -198,52 +200,30 @@ fun CalculatorScreen(
                 }
             }
 
-            // 2. Collected Numbers Strip (visible when collecting or when operands exist)
-            if (phase == EnginePhase.COLLECTING || uiState.engineState.collectedNumbers.isNotEmpty()) {
-                CollectedNumbersCard(uiState = uiState)
-            }
-
-            // 3. Available Rules Quick Reference Strip
-            if (uiState.rules.isNotEmpty() && phase != EnginePhase.COLLECTING) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "قوانین فعال برای شروع گفتار:",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        uiState.rules.forEach { rule ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                            ) {
-                                Text(
-                                    text = "«${rule.startWord}» ${rule.operation.symbol} «${rule.endWord}»",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
+            // Active rules quick reference
+            if (uiState.rules.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    uiState.rules.forEach { rule ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "«${rule.startWord}» ${rule.operation.symbol} «${rule.endWord}»",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
             }
 
-            // 4. Microphone Permission & Live Transcript Card
-            MicAndTranscriptCard(
-                uiState = uiState,
-                onRequestMicPermission = onRequestMicPermission,
-                onOpenAppSettings = onOpenAppSettings,
-                onToggleMic = onToggleMic,
-                onToggleTts = onToggleTts,
-                onToggleSoundFeedback = onToggleSoundFeedback
-            )
-
-            // 5. Manual Parser & Rule Tester Card
+            // Manual Parser & Rule Tester
             ManualTesterCard(
                 manualInput = uiState.manualTestInput,
                 onManualInputChanged = onManualInputChanged,
@@ -251,17 +231,22 @@ fun CalculatorScreen(
                 onQuickSampleClick = onQuickSampleClick
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
 
 @Composable
-private fun StatusHeroCard(
+private fun RealCalculatorChassis(
     uiState: CalculatorUiState,
-    containerColor: Color,
+    bezelColor: Color,
     contentColor: Color,
     accentColor: Color,
+    onRequestMicPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onToggleMic: () -> Unit,
+    onToggleTts: () -> Unit,
+    onToggleSoundFeedback: () -> Unit,
     onCancelCollecting: () -> Unit,
     onClearResult: () -> Unit
 ) {
@@ -269,263 +254,41 @@ private fun StatusHeroCard(
     val activeRule = uiState.engineState.activeRule
     val lastCalculation = uiState.engineState.lastCalculation
 
-    val infiniteTransition = rememberInfiniteTransition(label = "micPulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val displayedNumbers = when {
+        phase == EnginePhase.COLLECTING -> uiState.engineState.collectedNumbers
+        lastCalculation != null -> lastCalculation.operands
+        else -> emptyList()
+    }
+    val operatorSymbol = when {
+        phase == EnginePhase.COLLECTING -> activeRule?.operation?.symbol ?: "+"
+        lastCalculation != null -> lastCalculation.rule.operation.symbol
+        else -> "+"
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("status_hero_card"),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            containerColor,
-                            containerColor.copy(alpha = 0.85f)
-                        )
-                    )
-                )
-                .padding(20.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .scale(if (phase == EnginePhase.COLLECTING) pulseScale else 1f)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = when (phase) {
-                                    EnginePhase.IDLE -> Icons.Rounded.Hearing
-                                    EnginePhase.COLLECTING -> Icons.Rounded.GraphicEq
-                                    EnginePhase.EXECUTED -> Icons.Rounded.CheckCircle
-                                    EnginePhase.ERROR -> Icons.Rounded.ErrorOutline
-                                },
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Column {
-                            Text(
-                                text = when (phase) {
-                                    EnginePhase.IDLE -> stringResource(R.string.state_idle_title)
-                                    EnginePhase.COLLECTING -> stringResource(R.string.state_collecting_title)
-                                    EnginePhase.EXECUTED -> stringResource(R.string.state_executed_title)
-                                    EnginePhase.ERROR -> "خطا در محاسبه"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = contentColor
-                            )
-                            Text(
-                                text = when (phase) {
-                                    EnginePhase.IDLE -> stringResource(R.string.state_idle_subtitle)
-                                    EnginePhase.COLLECTING -> stringResource(
-                                        R.string.state_collecting_subtitle,
-                                        activeRule?.endWord.orEmpty()
-                                    )
-                                    EnginePhase.EXECUTED, EnginePhase.ERROR ->
-                                        stringResource(R.string.state_executed_subtitle)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = contentColor.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    if (phase == EnginePhase.COLLECTING) {
-                        FilledTonalButton(
-                            onClick = onCancelCollecting,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color.White.copy(alpha = 0.16f),
-                                contentColor = contentColor
-                            ),
-                            modifier = Modifier.testTag("cancel_collecting_button")
-                        ) {
-                            Text(stringResource(R.string.cancel_collecting))
-                        }
-                    } else if (lastCalculation != null) {
-                        IconButton(
-                            onClick = onClearResult,
-                            modifier = Modifier.testTag("clear_result_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.clear_session),
-                                tint = contentColor.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                }
-
-                // Active rule badge & 15s timeout progress when COLLECTING
-                if (phase == EnginePhase.COLLECTING && activeRule != null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accentColor.copy(alpha = 0.18f)
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.active_rule_badge,
-                                activeRule.startWord,
-                                "${activeRule.operation.persianName} ${activeRule.operation.symbol}"
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    val progress by animateFloatAsState(
-                        targetValue = (uiState.timeoutRemainingSeconds.toFloat() /
-                            CalculatorViewModel.INACTIVITY_TIMEOUT_SECONDS.toFloat()).coerceIn(0f, 1f),
-                        animationSpec = spring(),
-                        label = "timeoutProgress"
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.timeout_remaining,
-                                    uiState.timeoutRemainingSeconds
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = contentColor.copy(alpha = 0.85f)
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            color = accentColor,
-                            trackColor = contentColor.copy(alpha = 0.2f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                        )
-                    }
-                }
-
-                // Prominent Final Result Display
-                if (phase != EnginePhase.COLLECTING && lastCalculation != null) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.Black.copy(alpha = 0.22f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.final_result_label) +
-                                    " (${lastCalculation.rule.operation.persianName})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accentColor
-                            )
-
-                            if (lastCalculation.errorMessage != null) {
-                                Text(
-                                    text = lastCalculation.errorMessage,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = contentColor,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else if (lastCalculation.result != null) {
-                                AnimatedContent(
-                                    targetState = PersianNumberParser.formatNumber(lastCalculation.result),
-                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                    label = "finalResultNumber"
-                                ) { formattedResult ->
-                                    Text(
-                                        text = formattedResult,
-                                        style = TextStyle(
-                                            fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
-                                            fontSize = 40.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = contentColor,
-                                            textDirection = TextDirection.Ltr
-                                        ),
-                                        modifier = Modifier.testTag("final_result_text")
-                                    )
-                                }
-
-                                if (lastCalculation.operands.isNotEmpty()) {
-                                    val equation = lastCalculation.operands.joinToString(
-                                        separator = " ${lastCalculation.rule.operation.symbol} "
-                                    ) { PersianNumberParser.formatNumber(it) }
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                        Text(
-                                            text = equation,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = contentColor.copy(alpha = 0.78f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CollectedNumbersCard(uiState: CalculatorUiState) {
-    val numbers = uiState.engineState.collectedNumbers
-    val opSymbol = uiState.engineState.activeRule?.operation?.symbol ?: "+"
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("collected_numbers_card"),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        shape = RoundedCornerShape(30.dp),
+        colors = CardDefaults.cardColors(containerColor = bezelColor),
+        border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.45f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            bezelColor,
+                            Color(0xFF0B1220)
+                        )
+                    )
+                )
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Top Status Bezel Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -533,280 +296,282 @@ private fun CollectedNumbersCard(uiState: CalculatorUiState) {
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Calculate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.collected_numbers_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = "${numbers.size} عدد",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            if (numbers.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.collected_numbers_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        numbers.forEachIndexed { idx, value ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = PersianNumberParser.formatNumber(value),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            textDirection = TextDirection.Ltr
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                                if (idx < numbers.lastIndex) {
-                                    Text(
-                                        text = opSymbol,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = when (phase) {
+                                EnginePhase.IDLE -> Icons.Rounded.Hearing
+                                EnginePhase.COLLECTING -> Icons.Rounded.GraphicEq
+                                EnginePhase.EXECUTED -> Icons.Rounded.CheckCircle
+                                EnginePhase.ERROR -> Icons.Rounded.ErrorOutline
+                            },
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun MicAndTranscriptCard(
-    uiState: CalculatorUiState,
-    onRequestMicPermission: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    onToggleMic: () -> Unit,
-    onToggleTts: () -> Unit,
-    onToggleSoundFeedback: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!uiState.hasMicPermission) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MicOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
-                            text = stringResource(R.string.mic_permission_required),
+                            text = when (phase) {
+                                EnginePhase.IDLE -> stringResource(R.string.state_idle_title)
+                                EnginePhase.COLLECTING -> stringResource(R.string.state_collecting_title)
+                                EnginePhase.EXECUTED -> stringResource(R.string.state_executed_title)
+                                EnginePhase.ERROR -> "خطا در محاسبه"
+                            },
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = contentColor
                         )
                         Text(
-                            text = stringResource(R.string.mic_permission_rationale),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onRequestMicPermission,
-                        modifier = Modifier.testTag("grant_mic_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.grant_mic_permission))
-                    }
-                    OutlinedButton(
-                        onClick = onOpenAppSettings,
-                        modifier = Modifier.testTag("open_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.open_app_settings))
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val isListening = uiState.speechStatus.isListening
-                        val micScale = if (isListening) 1f + (uiState.speechStatus.rmsLevel * 0.25f) else 1f
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .scale(micScale)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isListening) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isListening) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                                contentDescription = null,
-                                tint = if (isListening) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(
-                                    if (uiState.isMicUserEnabled) R.string.mic_listening_on
-                                    else R.string.mic_listening_off
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            uiState.speechStatus.statusNote?.let { note ->
-                                Text(
-                                    text = note,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.tertiary
+                            text = when (phase) {
+                                EnginePhase.IDLE -> stringResource(R.string.state_idle_subtitle)
+                                EnginePhase.COLLECTING -> stringResource(
+                                    R.string.state_collecting_subtitle,
+                                    activeRule?.endWord.orEmpty()
                                 )
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = onToggleMic,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (uiState.isMicUserEnabled)
-                                MaterialTheme.colorScheme.errorContainer
-                            else MaterialTheme.colorScheme.primary,
-                            contentColor = if (uiState.isMicUserEnabled)
-                                MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.testTag("toggle_mic_button")
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.isMicUserEnabled) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                                EnginePhase.EXECUTED, EnginePhase.ERROR ->
+                                    stringResource(R.string.state_executed_subtitle)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = contentColor.copy(alpha = 0.78f)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                }
+
+                if (phase == EnginePhase.COLLECTING && activeRule != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = accentColor.copy(alpha = 0.22f)
+                    ) {
                         Text(
-                            stringResource(
-                                if (uiState.isMicUserEnabled) R.string.toggle_mic_stop
-                                else R.string.toggle_mic_start
-                            )
+                            text = "${activeRule.operation.persianName} (${activeRule.operation.symbol})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
             }
 
-            // TTS & Sound feedback toggles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = uiState.isTtsEnabled,
-                    onClick = onToggleTts,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (uiState.isTtsEnabled) Icons.AutoMirrored.Rounded.VolumeUp
-                            else Icons.AutoMirrored.Rounded.VolumeOff,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    label = { Text(stringResource(R.string.tts_toggle_label)) },
-                    modifier = Modifier.testTag("toggle_tts_chip")
+            // 15s Timeout Bar while COLLECTING
+            if (phase == EnginePhase.COLLECTING) {
+                val progress by animateFloatAsState(
+                    targetValue = (uiState.timeoutRemainingSeconds.toFloat() /
+                        CalculatorViewModel.INACTIVITY_TIMEOUT_SECONDS.toFloat()).coerceIn(0f, 1f),
+                    animationSpec = spring(),
+                    label = "timeoutProgress"
                 )
-
-                FilterChip(
-                    selected = uiState.isSoundFeedbackEnabled,
-                    onClick = onToggleSoundFeedback,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (uiState.isSoundFeedbackEnabled) Icons.Rounded.NotificationsActive
-                            else Icons.Rounded.NotificationsOff,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.timeout_remaining,
+                                uiState.timeoutRemainingSeconds
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = contentColor.copy(alpha = 0.8f)
                         )
-                    },
-                    label = { Text(stringResource(R.string.sound_feedback_label)) },
-                    modifier = Modifier.testTag("toggle_sound_chip")
-                )
+                        Text(
+                            text = "برای پایان بگویید: «${activeRule?.endWord.orEmpty()}»",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentColor
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = accentColor,
+                        trackColor = contentColor.copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
+                }
             }
 
-            // Live Transcript box
+            // REAL CALCULATOR OLED / PAPER-TAPE DISPLAY
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF070D17),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 190.dp)
+                    .testTag("collected_numbers_card")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = stringResource(R.string.live_transcript_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // Vertical Arithmetic Column (Numbers stacked vertically with math sign between them)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (displayedNumbers.isEmpty() && lastCalculation == null) {
+                                // Empty calculator display -> classic "0"
+                                Text(
+                                    text = "0",
+                                    style = TextStyle(
+                                        fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                                        fontSize = 48.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = contentColor.copy(alpha = 0.9f),
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                displayedNumbers.forEachIndexed { index, value ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        // Operator column on left side of each operand after the first
+                                        Text(
+                                            text = if (index == 0) "" else operatorSymbol,
+                                            style = TextStyle(
+                                                fontFamily = MaterialTheme.typography.headlineMedium.fontFamily,
+                                                fontSize = 26.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor
+                                            ),
+                                            modifier = Modifier.width(34.dp),
+                                            textAlign = TextAlign.Center
+                                        )
 
+                                        Text(
+                                            text = PersianNumberParser.formatNumber(value),
+                                            style = TextStyle(
+                                                fontFamily = MaterialTheme.typography.headlineMedium.fontFamily,
+                                                fontSize = if (phase == EnginePhase.COLLECTING) 28.sp else 23.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (phase == EnginePhase.COLLECTING)
+                                                    contentColor
+                                                else contentColor.copy(alpha = 0.82f),
+                                                textDirection = TextDirection.Ltr
+                                            ),
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                // While collecting, show pending operator row for the next spoken number
+                                if (phase == EnginePhase.COLLECTING && displayedNumbers.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = operatorSymbol,
+                                            style = TextStyle(
+                                                fontFamily = MaterialTheme.typography.headlineMedium.fontFamily,
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor.copy(alpha = 0.7f)
+                                            ),
+                                            modifier = Modifier.width(34.dp),
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = "...",
+                                            style = TextStyle(
+                                                fontFamily = MaterialTheme.typography.headlineMedium.fontFamily,
+                                                fontSize = 24.sp,
+                                                color = contentColor.copy(alpha = 0.4f)
+                                            ),
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                // Horizontal calculator sum line + final result when executed
+                                if (phase != EnginePhase.COLLECTING && lastCalculation != null) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        thickness = 1.5.dp,
+                                        color = accentColor.copy(alpha = 0.65f)
+                                    )
+
+                                    if (lastCalculation.errorMessage != null) {
+                                        Text(
+                                            text = lastCalculation.errorMessage,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = StatusErrorAccent,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else if (lastCalculation.result != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "=",
+                                                style = TextStyle(
+                                                    fontFamily = MaterialTheme.typography.displaySmall.fontFamily,
+                                                    fontSize = 30.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accentColor
+                                                ),
+                                                modifier = Modifier.width(34.dp),
+                                                textAlign = TextAlign.Center
+                                            )
+
+                                            AnimatedContent(
+                                                targetState = PersianNumberParser.formatNumber(lastCalculation.result),
+                                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                                label = "finalResultNumber",
+                                                modifier = Modifier.weight(1f)
+                                            ) { formattedResult ->
+                                                Text(
+                                                    text = formattedResult,
+                                                    style = TextStyle(
+                                                        fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                                                        fontSize = 38.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = accentColor,
+                                                        textDirection = TextDirection.Ltr
+                                                    ),
+                                                    textAlign = TextAlign.End,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("final_result_text")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Live Speech Transcript ticker inside display footer
                     val liveText = when {
                         uiState.speechStatus.partialTranscript.isNotBlank() ->
                             uiState.speechStatus.partialTranscript
@@ -814,34 +579,289 @@ private fun MicAndTranscriptCard(
                             uiState.lastFinalTranscript
                         else -> stringResource(R.string.live_transcript_empty)
                     }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = if (uiState.speechStatus.partialTranscript.isNotBlank())
+                                    accentColor else contentColor.copy(alpha = 0.55f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = liveText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (uiState.speechStatus.partialTranscript.isNotBlank())
+                                    accentColor else contentColor.copy(alpha = 0.78f),
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("live_transcript_text")
+                            )
+                        }
+                    }
+                }
+            }
 
-                    Text(
-                        text = liveText,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (uiState.speechStatus.partialTranscript.isNotBlank() ||
-                            uiState.lastFinalTranscript.isNotBlank()
-                        ) FontWeight.Medium else FontWeight.Normal,
-                        color = if (uiState.speechStatus.partialTranscript.isNotBlank())
-                            MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("live_transcript_text")
-                    )
-
-                    if (uiState.lastNormalizedTranscript.isNotBlank()) {
-                        val parsedSummary = if (uiState.lastParsedNumbers.isNotEmpty()) {
-                            " | اعداد استخراج‌شده: " + uiState.lastParsedNumbers.joinToString("، ") {
-                                PersianNumberParser.formatNumber(it)
-                            }
-                        } else ""
+            // CALCULATOR DECK: Permission prompt OR Big Tactile Microphone + Clear + Audio Toggles
+            if (!uiState.hasMicPermission) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
-                            text = "نرمال‌شده: ${uiState.lastNormalizedTranscript}$parsedSummary",
+                            text = stringResource(R.string.mic_permission_rationale),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = contentColor.copy(alpha = 0.9f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onRequestMicPermission,
+                                modifier = Modifier.testTag("grant_mic_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.grant_mic_permission))
+                            }
+                            OutlinedButton(
+                                onClick = onOpenAppSettings,
+                                modifier = Modifier.testTag("open_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.open_app_settings),
+                                    color = contentColor
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                CalculatorDeckControls(
+                    uiState = uiState,
+                    accentColor = accentColor,
+                    contentColor = contentColor,
+                    onToggleMic = onToggleMic,
+                    onToggleTts = onToggleTts,
+                    onToggleSoundFeedback = onToggleSoundFeedback,
+                    onCancelCollecting = onCancelCollecting,
+                    onClearResult = onClearResult
+                )
+            }
+
+            uiState.speechStatus.statusNote?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = accentColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalculatorDeckControls(
+    uiState: CalculatorUiState,
+    accentColor: Color,
+    contentColor: Color,
+    onToggleMic: () -> Unit,
+    onToggleTts: () -> Unit,
+    onToggleSoundFeedback: () -> Unit,
+    onCancelCollecting: () -> Unit,
+    onClearResult: () -> Unit
+) {
+    val phase = uiState.engineState.phase
+    val isListening = uiState.speechStatus.isListening && uiState.isMicUserEnabled
+
+    val infiniteTransition = rememberInfiniteTransition(label = "micDeckPulse")
+    val idleBreath by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "idleBreath"
+    )
+    val micScale = if (isListening) {
+        (idleBreath + uiState.speechStatus.rmsLevel * 0.16f).coerceAtMost(1.24f)
+    } else {
+        1f
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left deck key: TTS toggle
+        CalculatorRoundKey(
+            icon = if (uiState.isTtsEnabled) Icons.AutoMirrored.Rounded.VolumeUp
+            else Icons.AutoMirrored.Rounded.VolumeOff,
+            label = "گوینده",
+            active = uiState.isTtsEnabled,
+            accentColor = accentColor,
+            contentColor = contentColor,
+            onClick = onToggleTts,
+            modifier = Modifier.testTag("toggle_tts_chip")
+        )
+
+        // Sound beep key
+        CalculatorRoundKey(
+            icon = if (uiState.isSoundFeedbackEnabled) Icons.Rounded.NotificationsActive
+            else Icons.Rounded.NotificationsOff,
+            label = "بوق",
+            active = uiState.isSoundFeedbackEnabled,
+            accentColor = accentColor,
+            contentColor = contentColor,
+            onClick = onToggleSoundFeedback,
+            modifier = Modifier.testTag("toggle_sound_chip")
+        )
+
+        // Center Hero Microphone Key
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center
+            ) {
+                if (isListening) {
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .scale(micScale)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.22f))
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = if (uiState.isMicUserEnabled) accentColor else Color(0xFF334155),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleMic)
+                        .testTag("toggle_mic_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (uiState.isMicUserEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                            contentDescription = stringResource(
+                                if (uiState.isMicUserEnabled) R.string.toggle_mic_stop
+                                else R.string.toggle_mic_start
+                            ),
+                            tint = if (uiState.isMicUserEnabled) Color(0xFF06121A) else Color.White,
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
             }
+            Text(
+                text = if (uiState.isMicUserEnabled) "در حال شنیدن" else "میکروفون خاموش",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (uiState.isMicUserEnabled) accentColor else contentColor.copy(alpha = 0.65f),
+                fontWeight = FontWeight.SemiBold
+            )
         }
+
+        // Right deck key: Cancel or Clear ("C")
+        val canClearOrCancel = phase == EnginePhase.COLLECTING || uiState.engineState.lastCalculation != null
+        CalculatorRoundKey(
+            icon = if (phase == EnginePhase.COLLECTING) Icons.Rounded.Close else Icons.Rounded.Backspace,
+            label = if (phase == EnginePhase.COLLECTING) "لغو" else "پاک",
+            active = canClearOrCancel,
+            accentColor = StatusErrorAccent,
+            contentColor = contentColor,
+            enabled = canClearOrCancel,
+            onClick = {
+                if (phase == EnginePhase.COLLECTING) onCancelCollecting() else onClearResult()
+            },
+            modifier = Modifier.testTag(
+                if (phase == EnginePhase.COLLECTING) "cancel_collecting_button" else "clear_result_button"
+            )
+        )
+    }
+}
+
+@Composable
+private fun CalculatorRoundKey(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    accentColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (active && enabled) accentColor.copy(alpha = 0.18f)
+            else Color.White.copy(alpha = 0.08f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (active && enabled) accentColor.copy(alpha = 0.5f)
+                else Color.White.copy(alpha = 0.14f)
+            ),
+            modifier = modifier
+                .size(50.dp)
+                .clip(CircleShape)
+                .clickable(enabled = enabled, onClick = onClick)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = when {
+                        !enabled -> contentColor.copy(alpha = 0.3f)
+                        active -> accentColor
+                        else -> contentColor.copy(alpha = 0.68f)
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) contentColor.copy(alpha = 0.78f) else contentColor.copy(alpha = 0.35f)
+        )
     }
 }
 
@@ -870,7 +890,7 @@ private fun ManualTesterCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
